@@ -85,6 +85,10 @@ node build.mjs --check      # 校验 lib/client.js 与 src/ 同步（CI / prepub
 | `confirmBeforeDelete` | 开 / 关 | `on` | 删除前是否弹确认（关掉才自动删） |
 | `tempRoot` | 绝对路径 / `~/...` / 空 | 空 | **新**临时工作区的父目录（空 = `$DSH_HOME/temp-workspaces`）；marker 固定在 DSH home，记录用过的所有根目录，改设置不会丢旧工作区 |
 
+设置表单底部有红色 **立即清理** 按钮（危险操作区）：确认后依次对 `/list` 返回的每个条目
+调用 `/delete`，最后调 `/keep` 让宿主进程的启动弹窗不再挂着，效果等同启动弹窗里的“删除”，
+但不需要等重启。
+
 ### API（`/temp-workspace/api/<method>`，读 GET / 写 POST）
 
 `create`、`list`、`delete`、`config`、`configReset`、`pending`、`confirm`、`keep`、

@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.7] - 2026
+
+### Added
+- A red **Clean up now** button (danger zone) on the plugin's settings page and
+  on its page in the Plugin Manager: after a confirmation dialog it deletes
+  every temporary workspace right now — conversations, files and marker
+  entries — without waiting for the next restart. It drives the existing
+  `list` / `delete` / `keep` routes, so it works on any host build that has
+  them (and dismisses the boot prompt for the removed workspaces).
+
 ## [0.1.4] - 2026
 
 ### Added

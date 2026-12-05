@@ -101,6 +101,10 @@ in the profile patch, on the Loader entry `dsh-temp-workspace`'s `config`
 | `confirmBeforeDelete` | on / off | `on` | ask the user before removing held workspaces |
 | `tempRoot` | absolute path / `~/...` / empty | empty | parent directory for **new** temp workspaces (`~/.dsh/temp-workspaces` when empty) |
 
+Below the form, a red **Clean up now** button (danger zone) deletes **every**
+temporary workspace immediately — conversations and files included — after a
+confirmation dialog, without waiting for the next restart.
+
 - `confirmBeforeDelete` **on**: the host never auto-deletes at boot. It holds the
   workspaces and the browser shows a **confirm dialog** with two choices:
   - **Delete** — purge the held workspaces (sessions + registration + dir).

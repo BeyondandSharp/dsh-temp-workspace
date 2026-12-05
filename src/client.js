@@ -677,6 +677,7 @@ function apply(ctx) {
       tempRoot: '',
       loading: true,
       saving: false,
+      cleaning: false,
       status: '',
     })
 
@@ -705,7 +706,7 @@ function apply(ctx) {
       return () => { alive = false; if (off) off() }
     }, [])
 
-    const busy = state.loading || state.saving
+    const busy = state.loading || state.saving || state.cleaning
     const valid = state.deleteMode === 'immediate' || state.deleteMode === 'delayed'
     const delayText = String(state.deleteDelay)
 
@@ -757,6 +758,63 @@ function apply(ctx) {
         .catch(() => setState((current) => ({ ...current, saving: false, status: localeText('saveFail', 'Save failed') })))
     }
 
+    /**
+     * Delete every temporary workspace right now — the same effect as answering
+     * the boot prompt with "Delete", but without waiting for the next restart.
+     * Uses the existing /list + /delete routes (one per marker entry, so a
+     * single failure cannot block the rest) and finishes with /keep, which
+     * dismisses the boot prompt in this host process.
+     */
+    const runCleanup = async () => {
+      setState((current) => ({ ...current, cleaning: true, status: localeText('cleaning', 'Cleaning…') }))
+      try {
+        const listRes = await fetch('/temp-workspace/api/list', { method: 'GET' })
+        const listParsed = (await listRes.json().catch(() => null)) || {}
+        const entries = listParsed && listParsed.ok === true && listParsed.value && Array.isArray(listParsed.value.entries)
+          ? listParsed.value.entries
+          : []
+        let deleted = 0
+        for (const entry of entries) {
+          if (entry === null || typeof entry !== 'object' || typeof entry.workspaceId !== 'string' || entry.workspaceId === '') continue
+          try {
+            const res = await fetch('/temp-workspace/api/delete', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ workspaceId: entry.workspaceId }),
+            })
+            const parsed = (await res.json().catch(() => null)) || {}
+            if (res.ok && parsed.ok === true) deleted += 1
+          } catch { /* keep going: one failure must not block the rest */ }
+        }
+        // Dismiss the boot prompt for the entries that are now gone.
+        await post('/temp-workspace/api/keep')
+        bootAnswered = true
+        if (workspaces && typeof workspaces.refresh === 'function') {
+          try { await workspaces.refresh() } catch { /* the feed updates itself */ }
+        }
+        void fetchTempEntries().then(() => injectRowButtons())
+        setState((current) => ({
+          ...current,
+          cleaning: false,
+          status: localeText('cleanedN', 'Cleaned {n} temporary workspace(s)', { n: deleted }),
+        }))
+      } catch {
+        setState((current) => ({ ...current, cleaning: false, status: localeText('cleanupFail', 'Clean-up failed') }))
+      }
+    }
+
+    const confirmCleanup = () => {
+      const dialog = mountDialog({
+        title: localeText('cleanupTitle', 'Clean up all temporary workspaces?'),
+        description: localeText('cleanupDesc', 'This deletes every temporary workspace right now, together with all of its conversations and files. It cannot be undone.'),
+        onMask: () => dialog.close(),
+        buttons: [
+          { label: localeText('cancel', 'Cancel'), onClick: () => dialog.close() },
+          { label: localeText('cleanupConfirm', 'Delete all'), primary: true, onClick: () => { dialog.close(); void runCleanup() } },
+        ],
+      }, { autoFocusFirst: true })
+    }
+
     const fields = react.createElement('div', { className: panelCss },
         react.createElement('fieldset', { className: fieldsetCss },
           react.createElement('legend', { className: labelCss }, localeText('deleteModeLabel', 'Delete after restart')),
@@ -796,7 +854,17 @@ function apply(ctx) {
         react.createElement('div', { className: actionsCss },
           react.createElement('button', { type: 'button', className: btnCss, disabled: busy || !valid, onClick: () => update({ deleteMode: state.deleteMode, deleteDelay: state.deleteDelay, confirmBeforeDelete: state.confirmBeforeDelete, tempRoot: state.tempRoot }, localeText('saved', 'Saved')) }, localeText('save', 'Save')),
           react.createElement('button', { type: 'button', className: btnCss, disabled: busy, onClick: reset }, localeText('reset', 'Restore defaults'))),
-        state.status ? react.createElement('div', { className: statusCss }, state.status) : null)
+        state.status ? react.createElement('div', { className: statusCss }, state.status) : null,
+        react.createElement('div', { className: dangerZoneCss },
+          react.createElement('div', { className: dangerTitleCss }, localeText('dangerTitle', 'Danger zone')),
+          react.createElement('div', { className: helpCss }, localeText('cleanupHelp', 'Delete every temporary workspace right now — conversations and files included. This does not wait for the next restart and cannot be undone.')),
+          react.createElement('div', { className: actionsCss },
+            react.createElement('button', {
+              type: 'button',
+              className: dangerBtnCss,
+              disabled: busy,
+              onClick: confirmCleanup,
+            }, state.cleaning ? localeText('cleaning', 'Cleaning…') : localeText('cleanup', 'Clean up now')))))
 
     if (page) return fields
     return react.createElement('div', { className: pageCss },
@@ -1021,6 +1089,11 @@ function injectStyle() {
     '.dsh-temp-workspace-btn:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}',
     '.dsh-temp-workspace-btn:disabled{opacity:.45;cursor:default}',
     '.dsh-temp-workspace-status{color:var(--dsw-alias-label-secondary);font-size:11px}',
+    '.dsh-temp-workspace-danger-zone{margin-top:2px;padding-top:14px;border-top:1px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:8px}',
+    '.dsh-temp-workspace-danger-title{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}',
+    '.dsh-temp-workspace-danger-btn{height:30px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:7px;background:var(--dsw-alias-state-error-primary);color:#fff;font-size:12px;padding:0 12px;cursor:pointer}',
+    '.dsh-temp-workspace-danger-btn:hover:not(:disabled){filter:brightness(1.08)}',
+    '.dsh-temp-workspace-danger-btn:disabled{opacity:.45;cursor:default}',
   ].join('')
   document.head.appendChild(style)
 }
@@ -1063,6 +1136,16 @@ const zhLocale = {
   delayLabel: '延迟（秒）',
   confirmLabel: '删除前确认',
   confirmHelp: '开启后，下次重启会先弹窗询问，确认后才删除临时工作区。',
+  dangerTitle: '危险操作',
+  cleanupHelp: '立即删除所有临时工作区（含会话与目录），不等待下次重启；操作不可恢复。',
+  cleanup: '立即清理',
+  cleaning: '正在清理…',
+  cleanupTitle: '清理全部临时工作区？',
+  cleanupDesc: '将立即删除所有临时工作区及其全部会话与目录，无法恢复。',
+  cleanupConfirm: '全部删除',
+  cancel: '取消',
+  cleanedN: '已清理 {n} 个临时工作区',
+  cleanupFail: '清理失败',
   save: '保存',
   saved: '已保存',
   reset: '恢复默认',
@@ -1108,6 +1191,16 @@ const enLocale = {
   delayLabel: 'Delay (seconds)',
   confirmLabel: 'Confirm before deleting',
   confirmHelp: 'When on, a dialog asks before a held temp workspace is removed on the next restart.',
+  dangerTitle: 'Danger zone',
+  cleanupHelp: 'Delete every temporary workspace right now — conversations and files included. This does not wait for the next restart and cannot be undone.',
+  cleanup: 'Clean up now',
+  cleaning: 'Cleaning…',
+  cleanupTitle: 'Clean up all temporary workspaces?',
+  cleanupDesc: 'This deletes every temporary workspace right now, together with all of its conversations and files. It cannot be undone.',
+  cleanupConfirm: 'Delete all',
+  cancel: 'Cancel',
+  cleanedN: 'Cleaned {n} temporary workspace(s)',
+  cleanupFail: 'Clean-up failed',
   save: 'Save',
   saved: 'Saved',
   reset: 'Restore defaults',
@@ -1156,5 +1249,8 @@ const pathRowCss = 'dsh-temp-workspace-path'
 const actionsCss = 'dsh-temp-workspace-actions'
 const btnCss = 'dsh-temp-workspace-btn'
 const statusCss = 'dsh-temp-workspace-status'
+const dangerZoneCss = 'dsh-temp-workspace-danger-zone'
+const dangerTitleCss = 'dsh-temp-workspace-danger-title'
+const dangerBtnCss = 'dsh-temp-workspace-danger-btn'
 
 module.exports = { inject, apply }
