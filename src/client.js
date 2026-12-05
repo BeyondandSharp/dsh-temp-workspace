@@ -803,10 +803,25 @@ function apply(ctx) {
       }
     }
 
-    const confirmCleanup = () => {
+    const confirmCleanup = async () => {
+      // Read the current set first so the confirmation can name an exact count
+      // (the marker may hold several workspaces) and nothing happens when there
+      // is nothing to clean up.
+      let entries = []
+      try {
+        const res = await fetch('/temp-workspace/api/list', { method: 'GET' })
+        const parsed = (await res.json().catch(() => null)) || {}
+        entries = parsed && parsed.ok === true && parsed.value && Array.isArray(parsed.value.entries)
+          ? parsed.value.entries
+          : []
+      } catch { /* the dialog then opens without a count */ }
+      if (entries.length === 0) {
+        setState((current) => ({ ...current, status: localeText('nothingToClean', 'No temporary workspaces to clean up') }))
+        return
+      }
       const dialog = mountDialog({
         title: localeText('cleanupTitle', 'Clean up all temporary workspaces?'),
-        description: localeText('cleanupDesc', 'This deletes every temporary workspace right now, together with all of its conversations and files. It cannot be undone.'),
+        description: localeText('cleanupDescN', 'This deletes {n} temporary workspace(s) right now, together with all of their conversations and files. It cannot be undone.', { n: entries.length }),
         onMask: () => dialog.close(),
         buttons: [
           { label: localeText('cancel', 'Cancel'), onClick: () => dialog.close() },
@@ -1141,7 +1156,8 @@ const zhLocale = {
   cleanup: '立即清理',
   cleaning: '正在清理…',
   cleanupTitle: '清理全部临时工作区？',
-  cleanupDesc: '将立即删除所有临时工作区及其全部会话与目录，无法恢复。',
+  cleanupDescN: '将立即删除 {n} 个临时工作区及其全部会话与目录，无法恢复。',
+  nothingToClean: '没有需要清理的临时工作区',
   cleanupConfirm: '全部删除',
   cancel: '取消',
   cleanedN: '已清理 {n} 个临时工作区',
@@ -1196,7 +1212,8 @@ const enLocale = {
   cleanup: 'Clean up now',
   cleaning: 'Cleaning…',
   cleanupTitle: 'Clean up all temporary workspaces?',
-  cleanupDesc: 'This deletes every temporary workspace right now, together with all of its conversations and files. It cannot be undone.',
+  cleanupDescN: 'This deletes {n} temporary workspace(s) right now, together with all of their conversations and files. It cannot be undone.',
+  nothingToClean: 'No temporary workspaces to clean up',
   cleanupConfirm: 'Delete all',
   cancel: 'Cancel',
   cleanedN: 'Cleaned {n} temporary workspace(s)',
